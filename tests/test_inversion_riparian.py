@@ -187,6 +187,96 @@ class InversionRiparian(unittest.TestCase):
         self.assertIn("SAMPLE_B", r.stdout)
         self.assertIn("# pattern over ['E1']", r.stdout)
 
+    def test_no_sites_without_config(self):
+        for _, tab in self.runs.values():
+            self.assertFalse(os.path.exists(f"{tab}/sites.tsv"))
+
+
+# Point sites: one locus at B73 450 kb (inside the reversed block). Expected contig positions from the chain above:
+#   SAMPLE_A fwd (contig = B73 + 100 kb) 550000; SAMPLE_B_hap1 inner '-' 400-600 kb <-> 350-550 kb -> 500000, drawn at
+#   display 550000 (the reversed block is drawn where it lies on the contig); SAMPLE_C rc, mid '-' -> 550000, display
+#   450000. SAMPLE_B_hap2 has no site (not assessed): nothing drawn.
+SITES = [("B73", 450000, "absent"), ("SAMPLE_A", 550000, "absent"), ("SAMPLE_B_hap1", 500000, "present"),
+         ("SAMPLE_C", 550000, "absent")]
+
+
+@unittest.skipUnless(HAVE_MPL, "matplotlib needed")
+class InversionRiparianSites(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+        build(cls.d)
+        write(f"{cls.d}/config/track_sites.tsv", ["event", "unit", "position", "state", "b73_position"],
+              [("E1", u, p, s, 450000) for u, p, s in SITES])
+        with open(f"{cls.d}/config/legend.tsv", "a") as fh:
+            fh.write("3\tsite_present\tinsertion present\n3\tsite_absent\tinsertion absent\n")
+        os.makedirs(f"{cls.d}/out")
+        cls.out, cls.tab = f"{cls.d}/out/fig", f"{cls.d}/out/tables"
+        r = run(FIG, "--root", cls.d, "--tables", cls.tab, "--out", cls.out)
+        assert r.returncode == 0, r.stdout + r.stderr
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d)
+
+    def test_sites_table_and_positions(self):
+        got = {r["unit"]: r for r in read(f"{self.tab}/sites.tsv")}
+        self.assertEqual(set(got), {u for u, _, _ in SITES})
+        self.assertEqual({u: int(r["display"]) for u, r in got.items()},
+                         {"B73": 450000, "SAMPLE_A": 450000, "SAMPLE_B_hap1": 550000, "SAMPLE_C": 450000})
+        self.assertEqual({r["drawn"] for r in got.values()}, {"1"})
+        self.assertEqual(got["SAMPLE_B_hap1"]["state"], "present")
+
+    def test_verifier_t8(self):
+        r = run(VER, "--root", self.d, "--tables", self.tab, "--svg", self.out + ".svg")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"T8\t4 checked\t0 failed\tPASS")
+
+    def test_verifier_t8_detects_wrong_homolog(self):
+        cfg2 = f"{self.d}/config_bad"
+        shutil.copytree(f"{self.d}/config", cfg2)
+        rows = read(f"{cfg2}/track_sites.tsv")
+        rows[2]["b73_position"] = "550000"          # SAMPLE_B_hap1 site really lifts to B73 450 kb
+        write(f"{cfg2}/track_sites.tsv", list(rows[0]), [list(x.values()) for x in rows])
+        r = run(VER, "--root", self.d, "--config", cfg2, "--tables", self.tab, "--svg", self.out + ".svg")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertRegex(r.stdout, r"T8\t4 checked\t1 failed\tFAIL")
+
+    def test_verifier_t8_site_in_chain_gap(self):
+        # SAMPLE_B_hap1 with a 4-kb unaligned gap between the inner segment (ends at contig 550 kb = B73 400 kb, '-') and
+        # the right flank (starts at contig 554 kb = B73 604 kb). A site at 553 kb, 1 kb from the flank, is checked
+        # against B73 400 kb: the nearest segment alone would lift it to ~603 kb and fail.
+        d = tempfile.mkdtemp()
+        try:
+            build(d)
+            rows = read(f"{d}/inputs/chain.tsv")
+            for r in rows:
+                if r["unit"] == "SAMPLE_B_hap1" and r["zone"] == "right":
+                    r["contig_start"] = "554000"; r["b73_start"] = "604000"; r["aligned_bp"] = str(800000 - 604000)
+            write(f"{d}/inputs/chain.tsv", list(rows[0]), [list(x.values()) for x in rows])
+            write(f"{d}/config/track_sites.tsv", ["event", "unit", "position", "state", "b73_position"],
+                  [("E1", "SAMPLE_B_hap1", 553000, "present", 400000)])
+            os.makedirs(f"{d}/o")
+            r = run(FIG, "--root", d, "--tables", f"{d}/o/t", "--out", f"{d}/o/f")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            r = run(VER, "--root", d, "--tables", f"{d}/o/t", "--svg", f"{d}/o/f.svg")
+            self.assertRegex(r.stdout, r"T8\t1 checked\t0 failed\tPASS")
+        finally:
+            shutil.rmtree(d)
+
+    def test_bad_state_rejected(self):
+        d = tempfile.mkdtemp()
+        try:
+            build(d)
+            write(f"{d}/config/track_sites.tsv", ["event", "unit", "position", "state", "b73_position"],
+                  [("E1", "SAMPLE_A", 550000, "maybe", 450000)])
+            os.makedirs(f"{d}/o")
+            r = run(FIG, "--root", d, "--tables", f"{d}/o/t", "--out", f"{d}/o/f")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("present or absent", r.stdout + r.stderr)
+        finally:
+            shutil.rmtree(d)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,11 @@ plotting code. Checks:
   T6 inverted state (arrangement table) <=> an inner chain exists; every inverted unit has a ribbon crossing from the
      B73-oriented neighbour or a parallel magenta ribbon from an inverted one, and two junction marks
   T7 row labels: every configured label occurs in the SVG, in configured order (by y position)
+  T8 point sites (only when config/track_sites.tsv exists): every configured site is in tables/sites.tsv and drawn; its
+     display coordinate = the track's offset + strand x position (tracks.tsv); and the site's position, lifted to B73
+     through the unit's own chain segment (independent of the drawing offset), lies within 25 kb of the configured
+     b73_position (B73 row: equal). A site in a chain gap is lifted through the nearest segment on each side and passes
+     if either lift is within tolerance (a site beside a junction sits between an inner and a flank segment).
 Also writes tables/breakpoint_coverage.tsv (informational): aligned chain bp within 250 kb outside each B73 breakpoint,
 per unit, against the recorded B73 / B73_ONE label.
 Usage: g2f_inversion_riparian_verify.py --root DIR --svg FILE [--config DIR] [--tables DIR]
@@ -123,6 +128,34 @@ found = [t for _, t in texts]
 n["T7"] += 1
 for lab in set(labels) | {r["line"] for r in ASM}:
     if lab not in " ".join(found): bad("T7", f"label {lab} missing from SVG")
+
+# T8
+import os
+if os.path.exists(f"{CFG}/track_sites.tsv"):
+    SEGC = collections.defaultdict(list)
+    for r in tsv(SRC["chain_segments"]):
+        SEGC[(r["event"], r["unit"])].append((int(r["contig_start"]), int(r["contig_end"]), int(r["b73_start"]), int(r["b73_end"]), r["strand"]))
+    got = {(r["event"], r["unit"], int(r["position"])): r for r in tsv(f"{TAB}/sites.tsv")} if os.path.exists(f"{TAB}/sites.tsv") else {}
+    for c in tsv(f"{CFG}/track_sites.tsv"):
+        e, u, p, b = c["event"], c["unit"], int(c["position"]), int(c["b73_position"]); n["T8"] += 1
+        g = got.get((e, u, p))
+        if not g or g["drawn"] != "1" or g["state"] != c["state"]: bad("T8", f"{e} {u} {p}: not drawn as {c['state']}"); continue
+        if u == "B73":
+            if p != b or int(g["display"]) != p: bad("T8", f"{e} B73 site {p} vs {b}")
+            continue
+        t = TRK[(e, u)]; exp = int(t["offset"]) + (-1 if t["strand_drawn"] == "rc" else 1) * p
+        if abs(int(g["display"]) - exp) > 1: bad("T8", f"{e} {u} display {g['display']} vs track map {exp}")
+        segs = SEGC[(e, u)]
+        inside = [s for s in segs if s[0] <= p <= s[1]]
+        # in a chain gap (e.g. next to a junction) lift through the nearest segment on each side in contig coordinates
+        cand = inside or [x for x in (max((s for s in segs if s[1] < p), key=lambda s: s[1], default=None),
+                                      min((s for s in segs if s[0] > p), key=lambda s: s[0], default=None)) if x]
+        lifts = []
+        for c0, c1, b0, b1, st in cand:
+            f = (min(max(p, c0), c1) - c0) / max(c1 - c0, 1)
+            lifts.append(b0 + f * (b1 - b0) if st == "+" else b1 - f * (b1 - b0))
+        if not lifts or min(abs(x - b) for x in lifts) > 25000:
+            bad("T8", f"{e} {u} site lifts to B73 {[round(x) for x in lifts]}, expected {b}")
 
 # breakpoint coverage (informational)
 out = []

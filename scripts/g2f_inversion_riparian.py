@@ -23,8 +23,11 @@ Drawing rules (identical for every assembly):
   * Junction triangles: filled = at least one single HiFi read crosses the junction; open = covered only by
     overlapping reads (no single crossing read). Counts are kept in tables/tracks.tsv, not printed.
   * Partitions of one line (hap1/hap2) are bracketed under the line name; they are not chromosome-scale phase.
-Outputs: PREFIX.svg/.pdf/.png, tables/ribbons.tsv, tables/tracks.tsv, tables/guides.tsv and tables/tags.tsv when
-         applicable (inputs for scripts/g2f_inversion_riparian_verify.py).
+  * Optional point sites (config/track_sites.tsv): a downward triangle above the track at a contig position, placed with
+    the track's own contig -> display map; filled = present, open = absent. Not to scale. Legend kinds site_present /
+    site_absent.
+Outputs: PREFIX.svg/.pdf/.png, tables/ribbons.tsv, tables/tracks.tsv, tables/guides.tsv, tables/tags.tsv and
+         tables/sites.tsv when applicable (inputs for scripts/g2f_inversion_riparian_verify.py).
 Usage: g2f_inversion_riparian.py --root DIR --out PREFIX [--config DIR] [--tables DIR] [--legend TSV] [--suggest-order]"""
 import argparse, bisect, collections, csv, itertools, logging, os, sys
 
@@ -125,6 +128,22 @@ FEAT = collections.defaultdict(list)
 if os.path.exists(f"{cfg}/track_features.tsv"):
     for r in tsv(f"{cfg}/track_features.tsv"):
         FEAT[(r["event"], r["unit"])].append((int(r["contig_start"]), int(r["contig_end"]), r["color"]))
+# optional per-track point sites (state of one locus, e.g. an insertion present / absent), drawn as a downward triangle
+# above the track at the site, not to scale. config/track_sites.tsv: event, unit, position, state (present|absent),
+# b73_position (the expected homologous B73 coordinate; checked by the verifier). position = contig coordinate, or the
+# B73 coordinate for unit B73.
+SITES = collections.defaultdict(list)
+if os.path.exists(f"{cfg}/track_sites.tsv"):
+    for r in tsv(f"{cfg}/track_sites.tsv"):
+        if r["state"] not in ("present", "absent"): sys.exit(f"track_sites.tsv: state must be present or absent: {r}")
+        SITES[(r["event"], r["unit"])].append((int(r["position"]), r["state"]))
+SITE_OUT = []
+SITE_W, SITE_H = 0.75, 1.3                       # half-width and height of a site triangle (mm)
+
+
+def site_mark(x, ytop, state):                   # apex touches the top edge of the track bar
+    ax.add_patch(Polygon([(x - SITE_W, ytop - SITE_H - 0.15), (x + SITE_W, ytop - SITE_H - 0.15), (x, ytop - 0.15)],
+                         closed=True, fc=INK if state == "present" else "white", ec=INK, lw=0.4, zorder=6))
 
 
 def is_inv(e, u):
@@ -399,6 +418,11 @@ for li, (L, x0) in enumerate(zip(LOCI, XS)):
         if u1 > u0:
             ax.add_patch(Rectangle((X(u0), Y_B73), X(u1) - X(u0), TH, fc="white", ec="none", zorder=3.4))
             ax.add_patch(Rectangle((X(u0), Y_B73), X(u1) - X(u0), TH, fc=INV, ec="none", alpha=0.35, zorder=3.5))
+    for p, stt in SITES.get((e, "B73"), []):
+        ok = s <= p <= t
+        if ok: site_mark(X(p), Y_B73, stt)
+        SITE_OUT.append(dict(event=e, unit="B73", contig="B73", position=p, state=stt, display=p,
+                             x_mm=round(X(p), 4) if ok else "", drawn=int(ok)))
     # contig tracks
     for k, (r, T) in enumerate(zip(ROWS, tracks)):
         if k == 0: continue
@@ -423,6 +447,11 @@ for li, (L, x0) in enumerate(zip(LOCI, XS)):
         for f0, f1, fc in FEAT.get((e, u), []):
             q0, q1 = sorted((T.disp(f0), T.disp(f1)))
             ax.add_patch(Rectangle((X(max(q0, s)), y - 0.75), X(min(q1, t)) - X(max(q0, s)), 0.55, fc=fc, ec="none", zorder=4))
+        for p, stt in SITES.get((e, u), []):           # drawn only where the site lies on the drawn part of the contig
+            dp = T.disp(p); ok = lo <= dp <= hi
+            if ok: site_mark(X(dp), y, stt)
+            SITE_OUT.append(dict(event=e, unit=u, contig=T.contig, position=p, state=stt, display=round(dp),
+                                 x_mm=round(X(dp), 4) if ok else "", drawn=int(ok)))
         tags = []
         if T.sgn < 0: tags.append("rc")
         if STATE.get((e, u), {}).get("flag") and a.flag_tag == "show": tags.append("†")
@@ -497,6 +526,9 @@ def sym(kind, x, y):
         ax.add_patch(Polygon([(x, y + 0.5), (x + 1.0, y + 0.5), (x + 0.5, y - 0.4)], closed=True, fc=INK, ec=INK, lw=0.3)); return 1.0
     if kind == "triangle_open":
         ax.add_patch(Polygon([(x, y + 0.5), (x + 1.0, y + 0.5), (x + 0.5, y - 0.4)], closed=True, fc="white", ec=INK, lw=0.3)); return 1.0
+    if kind in ("site_present", "site_absent"):
+        ax.add_patch(Polygon([(x, y - SITE_H / 2), (x + 2 * SITE_W, y - SITE_H / 2), (x + SITE_W, y + SITE_H / 2)], closed=True,
+                             fc=INK if kind == "site_present" else "white", ec=INK, lw=0.4)); return 2 * SITE_W
     if kind == "rc": ax.text(x, y, "rc", va="center", color=INK2, fontsize=4.5); return 1.6
     if kind.startswith("feature:"): ax.add_patch(Rectangle((x, y - 0.3), 2.4, 0.55, fc=kind.split(":", 1)[1], ec="none")); return 2.4
     return 0.0
@@ -512,7 +544,8 @@ for i, (rn, items) in enumerate(rows_.items()):
 fig.savefig(a.out + ".svg"); fig.savefig(a.out + ".pdf"); fig.savefig(a.out + ".png", dpi=300)
 os.makedirs(TAB, exist_ok=True)
 TAGS = [dict(event=k[0], unit=k[1], tag_x_mm=v) for k, v in TRK_TAGX.items()]
-for name, rows in (("ribbons", RIB), ("tracks", TRK)) + ((("guides", GUIDES),) if GUIDES else ()) + ((("tags", TAGS),) if TAGS else ()):
+for name, rows in (("ribbons", RIB), ("tracks", TRK)) + ((("guides", GUIDES),) if GUIDES else ()) + ((("tags", TAGS),) if TAGS else ()) \
+        + ((("sites", SITE_OUT),) if SITE_OUT else ()):
     keys = list(dict.fromkeys(k for r in rows for k in r))
     with open(f"{TAB}/{name}.tsv", "w") as fh:
         w_ = csv.DictWriter(fh, keys, delimiter="\t", restval=""); w_.writeheader(); w_.writerows(rows)
