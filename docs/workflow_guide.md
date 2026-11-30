@@ -222,6 +222,7 @@ Agents prepare evidence tables. Humans decide.
 | independent verification of a reordered or renamed FASTA | `scripts/g2f_release_fasta.py verify` | **tool** |
 | annotation-tool input gate (GeneCAD) | `scripts/g2f_genecad_input_check.py` | **tool** (re-implementation; also run the real tool's input step when permitted) |
 | provenance table from the step records | `scripts/g2f_provenance_report.py` | **tool** |
+| MaizeGDB metadata workbook and delivery review | [maizegdb-prep](maizegdb_prep.md) | **tool** |
 | remove foreign-contaminant and organellar unplaced records from a release (screens, candidate plan, apply, verify) | `scripts/g2f_decontam.py`, `scripts/g2f_release_exclude.py` ([Stage 8d](#stage-8d--removing-contaminant-and-organellar-records-tool)) | **tool** |
 | short, reversible sequence IDs for annotation tools | `scripts/g2f_seqid_alias.py` | **tool** |
 

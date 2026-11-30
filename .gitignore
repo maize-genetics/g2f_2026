@@ -89,3 +89,6 @@ slurm-*.out
 # AI session data
 .claude/projects/
 *.jsonl
+
+# third-party submission templates (may carry curator metadata); download from the archive instead
+docs/Genome_metadata_template*.xlsx

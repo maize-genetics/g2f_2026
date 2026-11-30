@@ -208,6 +208,15 @@ stages:
     outputs: ["<LINE>/<LINE>.<ver>_id_map.tsv"]
     gate: per-record sequence SHA-256 identical; IDs unique; header-only difference
     human_review: true
+  - id: maizegdb_submission_review
+    stage: 8
+    purpose: prepare a MaizeGDB v7 review workbook and delivery manifest using finalized assembly and annotation assets
+    status: tool
+    entry: [scripts/maizegdb_prep.py]
+    rules: []
+    outputs: ["<out>/{Genome_metadata.xlsx,DELIVERY.tsv,PAYLOAD.sha256,MISSING_METADATA.tsv,VALIDATED.json}"]
+    gate: workbook re-read and assembly-to-annotation coordinate checks pass; accession assignments and release approval are reviewed separately
+    human_review: true
   - id: release_ordering
     stage: 8
     purpose: reorder complete FASTA records (chr1..chrN numerically, then chrUn); independent verification
