@@ -104,6 +104,11 @@ Do not waste context polling or tailing logs.
   `--help`, then `plan` / `check-env` / `status` where they exist, before any `run`.
 - To learn what a past result came from, read its provenance JSON (schema `g2f-provenance/1`), or tabulate many with
   `scripts/g2f_provenance_report.py`. For tools with staged outputs, read `VALIDATED.json`.
+- Annotation (stage 9) is opt-in: Snakemake targets `annotate_helixer` / `annotate_edta` / `annotate_all` with an
+  `annotation:` configuration (`config/annotation.example.yaml`). Annotation runs are heavy jobs (GPU for Helixer,
+  days of CPU for EDTA): prepare them, dry-run them, let the researcher launch them. Never attach an annotation to an
+  assembly by name: identity is the `named_digest` (`scripts/g2f_seq_identity.py`), and an unchanged assembly reuses
+  its validated annotation (`reuse:`) instead of being re-annotated.
 - A project's history, decisions and evidence live in `../project_records/`. Read its workflow record before
   re-deriving anything.
 

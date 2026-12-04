@@ -300,6 +300,23 @@ threads, and 35–40 GB of disk. Per-step estimates are in
 [docs/reference.md](docs/reference.md#expected-resources). Thread and memory
 settings are in `config/resources/` and never affect results.
 
+## Annotation (optional)
+
+Gene (Helixer) and TE (EDTA + RepeatMasker) annotation of any validated genome FASTA can run in the same workflow.
+It is opt-in: without an `annotation:` entry in the configuration, and without an annotation target, assembly runs
+behave exactly as before.
+- Configure: copy `config/annotation.example.yaml` to `config/local/annotation.yaml`, set the container and model
+  paths, and list each genome with its sequence identity
+  (`python3 scripts/g2f_seq_identity.py digest FASTA`).
+- Run: `snakemake --profile profiles/local -n annotate_all` (dry run), then `annotate_helixer` on a GPU host and
+  `annotate_edta` on a CPU host.
+- Method: pinned in `config/annotation_science.yaml` (Helixer 0.3.3 with model `land_plant_v0.3_a_0080`, md5-checked;
+  EDTA 2.3.0 with its TIR step on 2.2.2; RepeatMasker 4.2.3).
+- Results: `<results>/<SAMPLE>/annotation/<sequence digest>/<method_id>/`, so a changed assembly or method never
+  reuses a stale annotation. An unchanged assembly can register its existing annotation instead of rerunning.
+
+Containers, model download, resources, outputs and checks: [annotation/README.md](annotation/README.md).
+
 ## Workflow
 
 ```mermaid
@@ -406,8 +423,8 @@ that has already been used is refused.
 | [docs/reference.md](docs/reference.md) | Input rules, resources, full output list, running all samples, rerun and safety rules, error messages |
 | [docs/rerunning_qc.md](docs/rerunning_qc.md) | Rerunning BUSCO, Merqury and statistics independently |
 | [docs/fingerprinting.md](docs/fingerprinting.md) | Optional k-mer genotype fingerprinting: method, calibration, outputs |
-| [annotation/README.md](annotation/README.md) | Gene (Helixer) and TE (EDTA) annotation scripts for Slurm, run separately from the Snakemake workflow |
-| [docs/planned_extensions.md](docs/planned_extensions.md) | Planned pangenome modules (annotation now lives in `annotation/`) |
+| [annotation/README.md](annotation/README.md) | Gene (Helixer) and TE (EDTA) annotation: Snakemake targets `annotate_helixer` / `annotate_edta` / `annotate_all`, containers, model, checks, reuse; the step scripts also run by hand on Slurm |
+| [docs/planned_extensions.md](docs/planned_extensions.md) | Planned pangenome modules |
 | [config/local/README.md](config/local/README.md) | Untracked project and machine configuration |
 | [AGENTS.md](AGENTS.md) | Project principles, repository policy and rules for developers and AI assistants |
 

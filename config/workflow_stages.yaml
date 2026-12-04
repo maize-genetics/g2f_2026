@@ -289,12 +289,21 @@ stages:
     outputs: ["converted GFF3 / BED + unmapped table", "<agp>.chain", "<agp>.gaps.bed", "check JSON", "compressed-FASTA verification JSON (against the source, or the AGP and its components)"]
     gate: check PASS for every delivered AGP; features overlapping gaps or two components are reported as unmapped, never forced
     human_review: false
+  - id: sequence_identity
+    stage: 8
+    purpose: name- and format-independent sequence identity of a genome FASTA (per-record sha256 of uppercase sequence; content_digest ignores IDs, named_digest fixes the ID -> sequence map); used to key annotation and to decide reuse
+    status: tool
+    entry: [scripts/g2f_seq_identity.py]
+    rules: []
+    outputs: ["identity JSON (schema g2f-seq-identity/1)", "compare report with the ID map of a pure rename"]
+    gate: duplicate IDs refused; a rename is reported with a bijective map only when unambiguous
+    human_review: false
   - id: annotation
     stage: 9
-    purpose: repeat and gene annotation (EDTA, GeneCAD, PlantCAD)
-    status: planned
-    entry: []
-    rules: []
-    outputs: []
-    gate: see docs/planned_extensions.md
+    purpose: opt-in Helixer gene models (with CDS/proteins, PSAURON, nuclear split) and EDTA + RepeatMasker TE annotation of validated genome FASTAs, keyed by sequence identity and annotation method; runs the annotation/0*/ step scripts unchanged; registers reuse of an existing annotation for an identical assembly
+    status: workflow
+    entry: [workflow/rules/annotation.smk, scripts/g2f_annotation.py, config/annotation_science.yaml, config/annotation.example.yaml]
+    rules: [annotate_helixer, annotate_edta, annotate_all, annotation_prepare, annotation_helixer, annotation_validate_genes, annotation_nuclear_split, annotation_edta_raw, annotation_edta_combine, annotation_repeatmasker, annotation_te_restore, annotation_validate_te, annotation_reuse, annotation_preflight]
+    outputs: ["<results>/<SAMPLE>/annotation/<named_digest[:16]>/<method_id>/ (raw Helixer GFF3, PSAURON GFF3, CDS/proteins, nuclear genome and genes, TE results with original IDs, provenance JSON per step)", "checks/<SAMPLE>.genes.validated.json, checks/<SAMPLE>.te.validated.json, reuse/<SAMPLE>.reuse.validated.json"]
+    gate: genome named_digest equals the configured one; pinned Helixer model md5; gene GFF3 consistent with the genome; TE results restored to original IDs and intact LTRs span every long record; a changed method needs a new method_id
     human_review: true

@@ -1,0 +1,50 @@
+# Scientific configuration of the optional annotation stage (workflow/rules/annotation.smk).
+#
+# These values are the configuration of the annotation scripts in annotation/0*/ (Helixer 0.3.3 with a pinned model,
+# EDTA 2.3.0 with its TIR step on 2.2.2, RepeatMasker 4.2.3). Results are written under
+#   <results>/<SAMPLE>/annotation/<named_digest[:16]>/<method_id>/
+# and the fingerprint of this file is recorded there. Changing ANY value below needs a new method_id: the workflow
+# refuses to continue an annotation whose recorded fingerprint differs, so outputs of two configurations never mix.
+# Tool locations, containers, threads and memory are not science: they live in the annotation configuration
+# (config/annotation.example.yaml) and the resources file.
+
+method_id: helixer-0.3.3-lp0080_edta-2.3.0-tir2.2.2_rm-4.2.3_v1
+
+helixer:
+  version: "0.3.3"                  # checked against `Helixer.py --version`
+  lineage: land_plant               # passed as --lineage by 01_helixer/helixer_array.sbatch
+  model_file: land_plant_v0.3_a_0080.h5
+  model_md5: f0e00efcbea83c66b69258d11119a691
+  # Helixer 0.3.3's default for --lineage land_plant. The pinned model is passed with --model-filepath, which
+  # Helixer then requires together with an explicit --subsequence-length; both equal what lineage mode chose.
+  subsequence_length: 64152
+  scope: whole_genome               # every record of the assembly, organelle sequence included
+
+psauron:
+  version: "1.1.3"                  # adds psauron_score / psauron_is_protein to gene and mRNA lines
+
+nuclear_split:
+  # 04_nuclear_split: chromosomes (chr1..chr10, chr01, <unit>_chr01, chrN_partM) labelled nuclear by the organelle
+  # screen (minimap2 -x asm5; identity >= 0.95, alignments >= 500 bp; plastid or mito >= 0.80 of a record).
+  organelle_fasta_ids: [NC_001666, NC_007982]
+
+te:
+  edta_version: "2.3.0"
+  edta_tir_version: "2.2.2"         # TIR step with EDTA 2.2.2, as in the existing annotations
+  repeatmasker_version: "4.2.3"
+  species: Maize                    # EDTA --species
+  sensitive: 1                      # EDTA --sensitive 1 (RepeatModeler)
+  # EDTA --cds: the nuclear Helixer CDS. This is the existing configuration and makes the TE annotation depend on
+  # the gene annotation of the same assembly.
+  cds_filter: helixer_nuclear
+  repeatmasker_options: "-e ncbi -q -div 40 -cutoff 225 -gff"   # fixed in 06_te_annotation/te_repeatmasker.sbatch
+  scope: chromosomes                # nuclear chromosomes only, as in the existing annotations
+
+validation:
+  # Intact LTR elements must reach at least this fraction of every record >= te_long_record_bp, so an intact-element
+  # annotation that stops part-way along the chromosomes fails instead of passing silently.
+  te_min_ltr_span: 0.5
+  te_long_record_bp: 20000000
+
+optional:
+  busco_lineage: poales_odb12       # 02_busco (BUSCO 6.1.0, protein mode)

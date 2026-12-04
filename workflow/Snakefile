@@ -5,6 +5,8 @@
 #   snakemake --profile profiles/local --cores 64
 #   snakemake --profile profiles/local --cores 32 imported_qc   # registered previous assemblies
 #   snakemake --profile profiles/local --cores 32 fingerprint   # optional genotype QC
+#   snakemake --profile profiles/local --cores 32 annotate_all  # optional annotation (Helixer, EDTA); needs
+#       `annotation:` in the configuration (config/annotation.example.yaml); targets annotate_helixer/_edta
 #
 # Stages: input discovery -> HiFi/ONT read preprocessing and QC -> k-mer
 # screen -> hifiasm (method chosen automatically) -> GFA-to-FASTA with
@@ -38,6 +40,7 @@ include: "rules/imported.smk"
 include: "rules/qc.smk"
 include: "rules/summary.smk"
 include: "rules/fingerprint.smk"
+include: "rules/annotation.smk"
 
 
 rule all:

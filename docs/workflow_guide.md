@@ -1,4 +1,4 @@
-# Workflow guide: from reads to an annotation-ready assembly release
+# Workflow guide: from reads to an annotated assembly release
 
 This guide describes the whole assembly process the pipeline supports, end to end. It covers what each stage is for,
 which entry point runs it, what it must produce before the next stage may start, and which decisions belong to a human.
@@ -414,6 +414,32 @@ Some annotation tools (EDTA, for example) truncate sequence IDs longer than 13 c
 `g2f_seqid_alias.py make` writes an alias FASTA with byte-identical sequences and a one-to-one map;
 `g2f_seqid_alias_verify.py` checks it independently; `translate` converts GFF3, BED, TSV and RepeatMasker `.out`
 results back to the original IDs and stops on an unknown ID.
+
+## Stage 9 — Annotation (**workflow**, opt-in)
+
+Gene models (Helixer) and TE annotation (EDTA + RepeatMasker) of a validated genome FASTA, from an external source
+or from a selected candidate. The Snakemake targets `annotate_helixer`, `annotate_edta` and `annotate_all` run the
+step scripts in `annotation/0*/` unchanged; details are in [annotation/README.md](../annotation/README.md).
+
+| step | entry | status |
+|---|---|---|
+| sequence identity of the genome (keys the annotation; decides reuse) | `scripts/g2f_seq_identity.py` | **tool** |
+| preflight: containers, pinned model md5, a visible GPU | target `annotation_preflight_here` | **workflow** |
+| Helixer (whole genome) → CDS/proteins → PSAURON → organelle screen and nuclear split | `annotate_helixer` | **workflow** |
+| EDTA (5 detection types, TIR on 2.2.2) → combine with `--cds` → RepeatMasker → original IDs restored | `annotate_edta` | **workflow** |
+| optional BUSCO, B73 synteny (MCScan), LAI | `optional_steps:` in the annotation configuration | **workflow** |
+| register an existing annotation for an identical assembly | `reuse:` on a target | **workflow** |
+| decide which annotation is delivered | — | **manual** |
+
+**Gates**
+- The genome's `named_digest` equals the configured one.
+- The Helixer model has the pinned md5.
+- The gene GFF3 is consistent with the genome, and CDS and protein IDs equal the mRNA IDs.
+- The TE results carry the original IDs, and intact LTR elements span every long record.
+- A changed method needs a new `method_id`.
+
+Annotation of an assembly whose sequence changed is a new annotation under the new digest. An unchanged assembly
+reuses its validated annotation; it is never re-annotated just because a new collection is assembled.
 
 ## Extending the workflow
 

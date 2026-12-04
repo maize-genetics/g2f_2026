@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Stub of gffread: GFF -g GENOME -y PROT -x CDS (CDS spliced, reverse-complemented on '-', translated)."""
+import sys
+if "--version" in sys.argv:
+    print("0.12.7"); sys.exit(0)
+args = sys.argv[1:]
+gff = args[0]; g = args[args.index("-g") + 1]; y = args[args.index("-y") + 1]; x = args[args.index("-x") + 1]
+seq, name = {}, None
+for line in open(g):
+    if line.startswith(">"):
+        name = line[1:].split()[0]; seq[name] = []
+    else:
+        seq[name].append(line.strip())
+seq = {k: "".join(v).upper() for k, v in seq.items()}
+cds = {}
+for line in open(gff):
+    f = line.rstrip("\n").split("\t")
+    if len(f) == 9 and f[2] == "CDS":
+        par = dict(kv.split("=") for kv in f[8].split(";"))["Parent"]
+        cds.setdefault(par, []).append((f[0], int(f[3]), int(f[4]), f[6]))
+RC = str.maketrans("ACGTN", "TGCAN")
+CODE = "FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG"
+def tr(s):
+    o = []
+    for i in range(0, len(s) - 2, 3):
+        c = s[i:i + 3]
+        if any(b not in "TCAG" for b in c):
+            o.append("X"); continue
+        o.append(CODE[16 * "TCAG".index(c[0]) + 4 * "TCAG".index(c[1]) + "TCAG".index(c[2])])
+    return "".join(o)
+with open(x, "w") as ox, open(y, "w") as oy:
+    for t, parts in cds.items():
+        s = "".join(seq[c][a - 1:b] for c, a, b, _ in sorted(parts, key=lambda p: p[1]))
+        if parts[0][3] == "-":
+            s = s.translate(RC)[::-1]
+        ox.write(f">{t}\n{s}\n"); oy.write(f">{t}\n{tr(s)}\n")

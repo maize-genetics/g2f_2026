@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Stub of `apptainer exec [opts] IMAGE CMD ...` dispatching to fake EDTA_raw.pl, EDTA.pl, RepeatMasker, bedtools.
+STUB_TRUNCATE_LTR=1 makes EDTA.pl report intact LTRs only at the start of each record (the known failure mode)."""
+import os, re, shutil, sys
+a = sys.argv[1:]
+if not a or a[0] != "exec":
+    sys.exit("stub apptainer supports only exec")
+a = a[1:]
+while a and a[0].startswith("--"):
+    a = a[2:] if a[0] in ("--bind", "-B") else a[1:]
+image, cmd, args = a[0], a[1], a[2:]
+if not os.path.exists(image):
+    sys.exit(f"image not found {image}")
+def opt(k, d=None):
+    return args[args.index(k) + 1] if k in args else d
+def lens(path):
+    out, n = {}, None
+    for l in open(path):
+        if l.startswith(">"):
+            n = l[1:].split()[0]; out[n] = 0
+        else:
+            out[n] += len(l.strip())
+    return out
+if cmd == "EDTA_raw.pl":
+    g = os.path.basename(opt("--genome")); t = opt("--type")
+    open(f"{g}.mod.EDTA.raw.{t}.fa", "w").write(f">{t}_1\nACGT\n")
+    if t == "ltr":
+        with open(f"{g}.mod.pass.list", "w") as o:
+            o.write("#LTR_loc\n")
+            for s, L in lens(opt("--genome")).items():
+                o.write(f"{s}:1..{L}\tpass\n")
+elif cmd == "EDTA.pl":
+    g = opt("--genome"); b = os.path.basename(g)
+    open(f"{b}.mod.EDTA.TElib.fa", "w").write(">TE_00000001#LTR/Gypsy\nACGTACGT\n")
+    with open(f"{b}.mod.EDTA.intact.gff3", "w") as o:
+        o.write("##gff-version 3\n")
+        for i, (s, L) in enumerate(lens(g).items()):
+            e = 60 if os.environ.get("STUB_TRUNCATE_LTR") else L - 5
+            o.write(f"{s}\tEDTA\tGypsy_LTR_retrotransposon\t{max(1, e - 50)}\t{e}\t.\t+\t.\t"
+                    f"ID=TE_{i};Classification=LTR/Gypsy\n")
+elif cmd == "RepeatMasker":
+    g = args[-1]
+    L = lens(g)
+    with open(g + ".out", "w") as o:
+        o.write("   SW   perc perc perc  query position\n\n")
+        for s, n in L.items():
+            o.write(f"  100  1.0  0.0  0.0  {s}  1  {min(n, 50)}  (0) +  TE_00000001  LTR/Gypsy  1 50 (0) 1\n")
+    with open(g + ".out.gff", "w") as o:
+        o.write("##gff-version 2\n")
+        for s, n in L.items():
+            o.write(f"{s}\tRepeatMasker\tsimilarity\t1\t{min(n, 50)}\t1.0\t+\t.\tTarget \"Motif:TE_00000001\" 1 50\n")
+    open(g + ".tbl", "w").write("bases masked: 500 bp\n")
+    shutil.copy(g, g + ".masked")
+    open(g + ".cat.gz", "wb").write(b"")
+elif cmd == "bedtools":
+    shutil.copy(opt("-fi"), opt("-fo"))
+elif cmd == "LAI":
+    open("genome.fa.out.LAI", "w").write("Chr\tFrom\tTo\tIntact\tTotal\traw_LAI\tLAI\nwhole_genome\t1\t1\t1\t1\t20\t20\n")
+else:
+    sys.exit(f"stub apptainer: unknown command {cmd}")

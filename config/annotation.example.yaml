@@ -1,0 +1,65 @@
+# Annotation configuration (template). Copy to config/local/annotation.yaml (untracked) and point the top-level
+# configuration at it:   annotation: config/local/annotation.yaml
+# Without that key the annotation rules are inactive and every assembly command behaves exactly as before.
+# All names and paths below are invented.
+
+# Scientific method (tracked; one method_id per configuration).
+science: config/annotation_science.yaml
+
+# Optional: where results go (default: the workflow results_dir). Layout:
+#   <results>/<UNIT>/annotation/<named_digest[:16]>/<method_id>/
+# results_dir: ../results
+
+# Paths that must never be written (releases, delivered packages). The workflow refuses an output directory inside
+# them; the top-level legacy_dirs are added automatically.
+frozen_paths:
+  - ../releases
+
+# Optional steps, off by default.
+optional_steps:
+  busco: false          # BUSCO on the predicted proteins (02_busco/busco_run.sbatch)
+  b73_synteny: false    # MCScan orthologs to B73 (05_b73_synteny)
+  lai: false            # LTR Assembly Index (06_te_annotation/te_lai.sbatch)
+
+# Site-specific tools and reference data (not science). Containers are preferred; pin them by tag and record their
+# sha256 (see annotation/README.md, "Containers and model").
+tools:
+  # Helixer 0.3.3 with GPU passthrough (--nv). The workflow appends --model-filepath and --subsequence-length.
+  helixer: "apptainer exec --nv --bind /path/to/helixer_models /path/to/containers/helixer-docker_helixer_v0.3.3_cuda_11.8.0-cudnn8.sif Helixer.py"
+  helixer_version_cmd: "apptainer exec /path/to/containers/helixer-docker_helixer_v0.3.3_cuda_11.8.0-cudnn8.sif Helixer.py --version | tail -1"
+  helixer_models_dir: /path/to/helixer_models          # contains land_plant_v0.3_a_0080.h5 (md5 checked)
+  gffread: gffread
+  psauron: "apptainer exec /path/to/containers/psauron_1.1.3.sif psauron"
+  minimap2: minimap2
+  edta230_sif: /path/to/containers/edta_2.3.0--hdfd78af_0.sif
+  edta222_sif: /path/to/containers/edta_2.2.2--hdfd78af_0.sif
+  repeatmasker_sif: /path/to/containers/repeatmasker_4.2.3--pl5321hdfd78af_0.sif
+  edta230_version_cmd: "apptainer exec /path/to/containers/edta_2.3.0--hdfd78af_0.sif EDTA.pl -h 2>&1 | grep -m1 -i version"
+  organelle_fasta: /path/to/maize_plastid_NC_001666_mito_NC_007982.fa
+  # optional steps
+  busco: busco
+  busco_lineage: /path/to/busco_downloads/lineages/poales_odb12
+  jcvi_python: /path/to/jcvi/bin/python
+  b73_gff3: /path/to/Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.gff3.gz
+  b73_cds: /path/to/Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cds.fa.gz
+  b73_canonical: /path/to/Zm00001eb.1.canonical_transcripts.txt.gz
+
+# Genomes to annotate. Each needs its sequence identity:
+#   python3 scripts/g2f_seq_identity.py digest /path/to/SAMPLE_A.scaffolds.fa.gz   ->  "named_digest"
+# A changed FASTA (different digest) is refused, so annotation can never be attached to the wrong sequence.
+targets:
+  SAMPLE_A:                       # an external, already validated assembly
+    fasta: /path/to/SAMPLE_A.scaffolds.fa.gz
+    named_digest: 0000000000000000000000000000000000000000000000000000000000000000
+    origin: external
+  SAMPLE_B:                       # a selected workflow candidate, gated by its validation marker
+    fasta: ../results/SAMPLE_B/selected/SAMPLE_B.scaffolds.fa.gz
+    named_digest: 1111111111111111111111111111111111111111111111111111111111111111
+    origin: workflow_candidate
+    validated_marker: ../results/SAMPLE_B/selected/SAMPLE_B.validated.json
+  SAMPLE_C:                       # unchanged assembly: register its existing annotation instead of rerunning
+    fasta: /path/to/SAMPLE_C.scaffolds.fa.gz
+    named_digest: 2222222222222222222222222222222222222222222222222222222222222222
+    reuse:
+      gff3: /path/to/SAMPLE_C.helixer.gff3
+      annotated_fasta: /path/to/SAMPLE_C.scaffolds.fa.gz   # the FASTA that GFF3 is on (must be identical)

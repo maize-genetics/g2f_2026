@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Stub of Helixer.py 0.3.3 for workflow tests: one 300-bp single-exon gene at the start of every record >= 400 bp
+(alternating strands). Accepts the real options; checks --model-filepath exists when given."""
+import argparse, os, sys
+if "--version" in sys.argv:
+    print("Helixer.py 0.3.3"); sys.exit(0)
+ap = argparse.ArgumentParser()
+for k in ("--fasta-path", "--gff-output-path", "--species", "--lineage", "--model-filepath", "--subsequence-length"):
+    ap.add_argument(k)
+a = ap.parse_args()
+if a.model_filepath and not os.path.isfile(a.model_filepath):
+    sys.exit(f"model not found {a.model_filepath}")
+if os.environ.get("STUB_HELIXER_FAIL"):
+    sys.exit("stub Helixer failure requested")
+lens, name = {}, None
+for line in open(a.fasta_path):
+    if line.startswith(">"):
+        name = line[1:].split()[0]; lens[name] = 0
+    else:
+        lens[name] += len(line.strip())
+with open(a.gff_output_path, "w") as o:
+    o.write("##gff-version 3\n")
+    n = 0
+    for s, L in lens.items():
+        if L < 400:
+            continue
+        n += 1
+        st = "+" if n % 2 else "-"
+        g, t = f"{a.species}_{s}_{n:06d}", f"{a.species}_{s}_{n:06d}.1"
+        for typ, i, par in (("gene", g, None), ("mRNA", t, g), ("exon", t + ".exon.1", t), ("CDS", t + ".cds.1", t)):
+            at = f"ID={i}" + (f";Parent={par}" if par else "")
+            o.write(f"{s}\tHelixer\t{typ}\t1\t300\t.\t{st}\t{'0' if typ == 'CDS' else '.'}\t{at}\n")

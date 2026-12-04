@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Stub of PSAURON 1.1.3 (-c -i CDS -o CSV): every transcript scores 0.95 / True."""
+import sys
+a = sys.argv[1:]
+i, o = a[a.index("-i") + 1], a[a.index("-o") + 1]
+ids = [l[1:].split()[0] for l in open(i) if l.startswith(">")]
+with open(o, "w") as fh:
+    fh.write("psauron stub\npsauron score: 0.95\ndescription,psauron_is_protein,in_frame_score\n")
+    for t in ids:
+        fh.write(f"{t},True,0.95\n")
