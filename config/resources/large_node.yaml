@@ -32,6 +32,21 @@ rules:
   merqury:        {threads: 16, mem_mb: 64000}
   fingerprint_sketch:  {threads: 3, mem_mb: 8000}
   fingerprint_analyze: {threads: 1, mem_mb: 32000}
+  # Optional annotation stage (workflow/rules/annotation.smk): the requests of the annotation/0*/ sbatch scripts.
+  # EDTA's five raw detection jobs can run together; Snakemake keeps their sum within --cores / --resources.
+  annotation_helixer:          {threads: 8,  mem_mb: 128000, gpu: 1}
+  annotation_psauron:          {threads: 8,  mem_mb: 32000}
+  annotation_nuclear_split:    {threads: 8,  mem_mb: 32000}
+  annotation_edta_raw_ltr:     {threads: 48, mem_mb: 300000}
+  annotation_edta_raw_tir:     {threads: 32, mem_mb: 300000}
+  annotation_edta_raw_helitron: {threads: 48, mem_mb: 300000}
+  annotation_edta_raw_line:    {threads: 24, mem_mb: 300000}
+  annotation_edta_raw_sine:    {threads: 12, mem_mb: 300000}
+  annotation_edta_combine:     {threads: 32, mem_mb: 500000}
+  annotation_repeatmasker:     {threads: 32, mem_mb: 250000}
+  annotation_busco:            {threads: 16, mem_mb: 32000}
+  annotation_lai:              {threads: 16, mem_mb: 64000}
+  annotation_b73_synteny:      {threads: 8,  mem_mb: 32000}
 
 # Retention and cleanup (opt-in deletion of regenerable intermediates).
 # Priority: (1) assemblies, QC, logs, configuration, provenance; (2) prepared

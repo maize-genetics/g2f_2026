@@ -23,9 +23,15 @@ te_edta_sine     /
 
 ## Settings
 
-- **Input:** the nuclear genome of each assembly. Sequences are renamed `s00001`, `s00002`, …
-  for the run, because EDTA 2.3.0 re-codes names longer than 8 characters while EDTA 2.2.2 (TIR
-  step) does not; `te_restore_ids.py` puts the real names back.
+- **Input:** the nuclear genome of each assembly. Sequences are renamed `s01`, `s02`, … for the
+  run; `te_restore_ids.py` puts the real names back. Two reasons:
+  - EDTA 2.3.0 re-codes names longer than 8 characters while EDTA 2.2.2 (TIR step) does not.
+  - LTR_retriever self-aligns each LTR candidate with `blastn -parse_deflines` under the name
+    `<seq>:<start>..<end>|<seq>:<start>..<end>`. BLAST+ refuses local ids longer than 50
+    characters, LTR_retriever ignores the error, and EDTA drops the candidate from the intact
+    annotation. With the earlier `s00001` names this removed every intact LTR starting at or
+    after 10 Mb. `te_prep_inputs.py` now refuses inputs whose worst-case candidate name would
+    exceed 50 characters (in practice: more than 99 records with a chromosome over 99.99 Mb).
 - **Structural detection:** `EDTA_raw.pl --species Maize --type <type>`, one job per type:
 
   | Job | TE type | EDTA (container) | Main tool inside |

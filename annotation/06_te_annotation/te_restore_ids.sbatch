@@ -8,7 +8,7 @@
 #SBATCH --mem=16G
 #SBATCH --time=1-00:00:00
 
-# Step 06e: put the real sequence names back (EDTA ran on short names s00001, ...) and collect the
+# Step 06e: put the real sequence names back (EDTA ran on short names s01, ...) and collect the
 # final files in runs/<unit>/results/. Submitted by te_submit.sh after te_repeatmasker.
 
 set -euo pipefail

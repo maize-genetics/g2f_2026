@@ -222,6 +222,43 @@ class Annotation(TW.WorkflowCase):
         self.assertEqual(rec["decision"], "reuse")
         self.assertFalse(glob.glob(f"{self.tmp}/results/G2/annotation/*/*/raw"))
 
+    def test_reuse_with_te_runs_edta_only(self):
+        """EDTA on registered gene models: no Helixer or PSAURON job, full TE chain and checks, then a no-op rerun."""
+        r = self.run_smk("annotate_helixer")
+        self.assertEqual(r.returncode, 0, r.all)
+        scored = f"{self.inst()}/raw/G1/G1.scaffolds.helixer.psauron.gff3"
+        fa2 = genome(f"{self.tmp}/in/G2.fa.gz")
+        self.ann["targets"] = {"G2": {"fasta": fa2, "named_digest": digest(fa2),
+                                      "reuse": {"gff3": scored, "annotated_fasta": self.fa, "te": True}}}
+        self.write_ann()
+        r = self.run_smk("-n", "annotate_edta")
+        self.assertEqual(r.returncode, 0, r.all)
+        js = TW.jobs(r.all)
+        self.assertFalse(js & {"annotation_helixer", "annotation_psauron"}, js)
+        for j in ("annotation_reuse", "annotation_reuse_genes_raw", "annotation_reuse_genes_scored",
+                  "annotation_extract", "annotation_validate_genes", "annotation_nuclear_split",
+                  "annotation_edta_combine", "annotation_validate_te"):
+            self.assertIn(j, js)
+        r = self.run_smk("annotate_edta")
+        self.assertEqual(r.returncode, 0, r.all)
+        self.assertTrue(glob.glob(f"{self.tmp}/results/G2/annotation/*/*/checks/G2.te.validated.json"))
+        r = self.run_smk("-n", "annotate_edta")
+        self.assertEqual(r.returncode, 0, r.all)
+        self.assertFalse(TW.jobs(r.all), r.all)                      # nothing to redo
+        r = self.run_smk("-n", "annotate_helixer")                    # gene target = the registration only
+        self.assertFalse(TW.jobs(r.all), r.all)
+
+    def test_reuse_without_scores_cannot_feed_te(self):
+        r = self.run_smk("annotate_helixer")
+        raw = f"{self.inst()}/raw/G1/G1.scaffolds.helixer.raw.gff3"
+        fa2 = genome(f"{self.tmp}/in/G2.fa.gz")
+        self.ann["targets"] = {"G2": {"fasta": fa2, "named_digest": digest(fa2),
+                                      "reuse": {"gff3": raw, "annotated_fasta": self.fa, "te": True}}}
+        self.write_ann()
+        r = self.run_smk("annotate_edta")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no PSAURON scores", r.all)
+
 
 class ReuseCli(unittest.TestCase):
     """Reuse is refused for renamed or changed sequence."""
@@ -260,3 +297,48 @@ class ReuseCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TeShortIds(unittest.TestCase):
+    """te_prep_inputs.py names (BLAST+ 50-character limit inside LTR_retriever) and te_restore_ids.py round trip."""
+    PREP = os.path.join(PIPELINE_DIR, "annotation", "06_te_annotation", "te_prep_inputs.py")
+    RESTORE = os.path.join(PIPELINE_DIR, "annotation", "06_te_annotation", "te_restore_ids.py")
+
+    def prep(self, recs):
+        import tempfile
+        d = tempfile.mkdtemp(prefix="teids_")
+        os.makedirs(f"{d}/nuclear_genome/U")
+        put(f"{d}/units.tsv", "U\n")
+        put(f"{d}/nuclear_genome/U/U.nuclear.fa", "".join(f">{n} desc\n{'A' * L}\n" for n, L in recs))
+        r = subprocess.run([sys.executable, self.PREP, "--project", d], capture_output=True, text=True)
+        return d, r
+
+    def test_ids_are_short_and_candidate_names_fit(self):
+        sys.path.insert(0, os.path.dirname(self.PREP))
+        import te_prep_inputs as T
+        d, r = self.prep([(f"chr{i:02d}", 50) for i in range(1, 11)])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ids = [l[1:].strip() for l in open(f"{d}/te_annotation/inputs/U.nuclear.fa") if l.startswith(">")]
+        self.assertEqual(ids, [f"s{i:02d}" for i in range(1, 11)])
+        # worst case for a 999,999,999 bp chromosome stays within the BLAST+ limit
+        self.assertLessEqual(T.blast_id_length(3, 999_999_999), 50)
+        # the former 6-character names exceed it from 10 Mb on: the defect this scheme fixes
+        self.assertEqual(T.blast_id_length(6, 9_999_999), 47)
+        self.assertGreater(T.blast_id_length(6, 10_000_000), 50)
+
+    def test_too_many_records_for_long_chromosomes_refused(self):
+        sys.path.insert(0, os.path.dirname(self.PREP))
+        import te_prep_inputs as T
+        self.assertGreater(T.blast_id_length(4, 123_456_789), 50)  # 100+ records need s001: refused
+
+    def test_restore_round_trip(self):
+        d, r = self.prep([(f"chr{i:02d}", 50) for i in range(1, 12)])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        import re as _re
+        sys.path.insert(0, os.path.dirname(self.RESTORE))
+        import te_restore_ids as R
+        idmap = dict(l.split("\t")[:2] for l in list(open(f"{d}/te_annotation/inputs/U.nuclear.idmap.tsv"))[1:])
+        line = "s03\tEDTA\trepeat_region\t1\t9\t.\t+\t.\tID=r1;Name=s03:1..9;x=s11|s03:2..8;TE_s01x;fam_s02\n"
+        out = R.ID.sub(lambda m: idmap.get(m.group(0), m.group(0)), line)
+        self.assertEqual(out, "chr03\tEDTA\trepeat_region\t1\t9\t.\t+\t.\tID=r1;Name=chr03:1..9;x=chr11|chr03:2..8;"
+                              "TE_s01x;fam_s02\n")

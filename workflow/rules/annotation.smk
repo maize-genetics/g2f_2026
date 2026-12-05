@@ -67,7 +67,9 @@ if _ann_cfg_file:
                                 f"`python3 scripts/g2f_seq_identity.py digest FASTA`")
         _r = dict(_r, fasta=_ann_path(_r["fasta"]))
         if _r.get("reuse"):
-            _r["reuse"] = {k: _ann_path(v) for k, v in _r["reuse"].items()}
+            _r["reuse"] = {k: (_ann_path(v) if k in ("gff3", "annotated_fasta") else v) for k, v in _r["reuse"].items()}
+            if set(_r["reuse"]) - {"gff3", "annotated_fasta", "te"}:
+                raise WorkflowError(f"annotation target {_u}: reuse accepts gff3, annotated_fasta and te only")
         ANN_TARGETS[str(_u)] = _r
     for _p in [ANN_RES]:
         for _fz in ANN_FROZEN:
@@ -208,6 +210,8 @@ rule annotation_helixer:
     output:
         gff=f"{INST}/raw/{{unit}}/{{unit}}.scaffolds.helixer.raw.gff3",
         info=f"{INST}/raw/{{unit}}/{{unit}}.run_info.txt",
+    benchmark:
+        f"{INST}/benchmarks/helixer.tsv"
     log:
         f"{INST}/logs/helixer.log",
     threads: lambda wc: R("annotation_helixer")["threads"]
@@ -247,6 +251,8 @@ rule annotation_psauron:
     output:
         csv=f"{INST}/psauron/{{unit}}.helixer.cds.psauron.csv",
         gff=f"{INST}/raw/{{unit}}/{{unit}}.scaffolds.helixer.psauron.gff3",
+    benchmark:
+        f"{INST}/benchmarks/psauron.tsv"
     log:
         f"{INST}/logs/psauron.log",
     threads: lambda wc: R("annotation_psauron")["threads"]
@@ -288,6 +294,8 @@ rule annotation_nuclear_split:
         cds=f"{INST}/nuclear_genome/{{unit}}/{{unit}}.nuclear.helixer.cds.fa",
         gff=f"{INST}/nuclear_genome/{{unit}}/{{unit}}.nuclear.helixer.gff3",
         classes=f"{INST}/raw/{{unit}}/{{unit}}.gene_classes.tsv",
+    benchmark:
+        f"{INST}/benchmarks/nuclear_split.tsv"
     log:
         f"{INST}/logs/nuclear_split.log",
     threads: lambda wc: R("annotation_nuclear_split")["threads"]
@@ -317,6 +325,8 @@ rule annotation_edta_raw:
         fa=f"{INST}/te_annotation/inputs/{{unit}}.nuclear.fa",
     output:
         f"{INST}/te_annotation/runs/{{unit}}/edta_raw/{{unit}}.{{tetype}}.tar",
+    benchmark:
+        f"{INST}/benchmarks/edta_raw_{{tetype}}.tsv"
     log:
         f"{INST}/logs/edta_raw_{{tetype}}.log",
     threads: lambda wc: R(f"annotation_edta_raw_{wc.tetype}")["threads"]
@@ -338,6 +348,8 @@ rule annotation_edta_combine:
     output:
         lib=f"{INST}/te_annotation/runs/{{unit}}/{{unit}}.nuclear.fa.mod.EDTA.TElib.fa",
         intact=f"{INST}/te_annotation/runs/{{unit}}/{{unit}}.nuclear.fa.mod.EDTA.intact.gff3",
+    benchmark:
+        f"{INST}/benchmarks/edta_combine.tsv"
     log:
         f"{INST}/logs/edta_combine.log",
     threads: lambda wc: R("annotation_edta_combine")["threads"]
@@ -358,6 +370,8 @@ rule annotation_repeatmasker:
     output:
         tar=f"{INST}/te_annotation/runs/{{unit}}/repeatmasker/{{unit}}.tar",
         soft=f"{INST}/te_annotation/runs/{{unit}}/{{unit}}.softmasked.fa",
+    benchmark:
+        f"{INST}/benchmarks/repeatmasker.tsv"
     log:
         f"{INST}/logs/repeatmasker.log",
     threads: lambda wc: R("annotation_repeatmasker")["threads"]
@@ -417,6 +431,8 @@ rule annotation_busco:
         prot=f"{INST}/raw/{{unit}}/{{unit}}.scaffolds.helixer.proteins.fa",
     output:
         f"{INST}/checks/{{unit}}.busco.done",
+    benchmark:
+        f"{INST}/benchmarks/busco.tsv"
     log:
         f"{INST}/logs/busco.log",
     threads: lambda wc: R("annotation_busco")["threads"]
@@ -431,6 +447,8 @@ rule annotation_lai:
         ok=f"{INST}/checks/{{unit}}.te.validated.json",
     output:
         f"{INST}/checks/{{unit}}.lai.done",
+    benchmark:
+        f"{INST}/benchmarks/lai.tsv"
     log:
         f"{INST}/logs/lai.log",
     threads: lambda wc: R("annotation_lai")["threads"]
@@ -477,6 +495,42 @@ rule annotation_reuse:
         "cp {log.report:q} {output:q}"
 
 
+# A reuse target with `te: true` gets TE annotation on its registered gene models: the reused GFF3 (already checked by
+# annotation_reuse to be on this exact sequence) stands in for the Helixer and PSAURON outputs, so no Helixer run is
+# needed; CDS extraction, the gene checks, the nuclear split and EDTA run as for any target.
+ANN_REUSE_TE = sorted(u for u, r in ANN_TARGETS.items() if r.get("reuse") and r["reuse"].get("te"))
+
+
+rule annotation_reuse_genes_raw:
+    input:
+        ok=f"{INST}/reuse/{{unit}}.reuse.validated.json",
+        gff=lambda wc: ANN_TARGETS[wc.unit]["reuse"]["gff3"],
+    output:
+        f"{INST}/raw/{{unit}}/{{unit}}.scaffolds.helixer.raw.gff3",
+    wildcard_constraints:
+        unit="|".join(map(re.escape, ANN_REUSE_TE)) or "(?!)",
+    shell:
+        "cp {input.gff:q} {output:q}"
+
+
+rule annotation_reuse_genes_scored:
+    input:
+        ok=f"{INST}/reuse/{{unit}}.reuse.validated.json",
+        gff=lambda wc: ANN_TARGETS[wc.unit]["reuse"]["gff3"],
+    output:
+        f"{INST}/raw/{{unit}}/{{unit}}.scaffolds.helixer.psauron.gff3",
+    wildcard_constraints:
+        unit="|".join(map(re.escape, ANN_REUSE_TE)) or "(?!)",
+    shell:
+        "grep -q 'psauron_score=' {input.gff:q} || "
+        "{{ echo 'reused GFF3 has no PSAURON scores (psauron_score=); it cannot stand in for annotation_psauron' >&2;"
+        " exit 1; }}; cp {input.gff:q} {output:q}"
+
+
+ruleorder: annotation_reuse_genes_raw > annotation_helixer
+ruleorder: annotation_reuse_genes_scored > annotation_psauron
+
+
 # ------------------------------------------------------------------------------------------------ targets
 def ann_gene_targets():
     return [f"{ann_inst(u)}/reuse/{u}.reuse.validated.json" if r.get("reuse")
@@ -484,13 +538,16 @@ def ann_gene_targets():
 
 
 def ann_te_targets():
-    return [f"{ann_inst(u)}/checks/{u}.te.validated.json" for u, r in ANN_TARGETS.items() if not r.get("reuse")]
+    return [f"{ann_inst(u)}/checks/{u}.te.validated.json" for u, r in ANN_TARGETS.items()
+            if not r.get("reuse") or r["reuse"].get("te")]
 
 
 def ann_optional_targets():
     out = []
     for u, r in ANN_TARGETS.items():
         if r.get("reuse"):
+            if r["reuse"].get("te") and ANN_OPT.get("lai"):        # LAI belongs to the TE annotation
+                out.append(f"{ann_inst(u)}/checks/{u}.lai.done")
             continue
         for k in ("busco", "lai", "b73_synteny"):
             if ANN_OPT.get(k):

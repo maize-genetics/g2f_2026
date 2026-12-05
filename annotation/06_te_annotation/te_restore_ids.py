@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Step 06e (called by te_restore_ids.sbatch): put the real sequence names back into the EDTA and
-RepeatMasker results (they were run on short names s00001, ...; see te_prep_inputs.py) and collect
+RepeatMasker results (they were run on short names s01, ...; see te_prep_inputs.py) and collect
 the final files in results/.
 
 Reads (in TE/runs/<unit>/):
@@ -29,7 +29,7 @@ import re
 import sys
 import tarfile
 
-ID = re.compile(r"(?<![A-Za-z0-9])s\d{5}(?![0-9])")
+ID = re.compile(r"(?<![A-Za-z0-9_])s\d{2,5}(?![0-9])")  # s01.. (te_prep_inputs.py); s00001.. in older runs
 
 
 def main():

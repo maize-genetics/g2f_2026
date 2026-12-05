@@ -43,7 +43,7 @@ SCHEMA = "g2f-annotation-check/1"
 STEP_DIRS = ("01_helixer", "02_busco", "03_psauron", "04_nuclear_split", "05_b73_synteny", "06_te_annotation")
 CONFIG_KEYS = ("HELIXER", "MINIMAP2", "GFFREAD", "BUSCO", "BUSCO_LINEAGE", "JCVI_PYTHON", "PSAURON", "EDTA230_SIF",
                "EDTA222_SIF", "REPEATMASKER_SIF", "ORGANELLE_FASTA", "B73_GFF3", "B73_CDS", "B73_CANONICAL")
-SHORT_ID = re.compile(r"(?<![A-Za-z0-9])s\d{5}(?![0-9])")
+SHORT_ID = re.compile(r"(?<![A-Za-z0-9_])s\d{2,5}(?![0-9])")
 LTR_TYPES = re.compile(r"LTR|Copia|Gypsy", re.I)
 
 

@@ -8,7 +8,9 @@
 # Tool locations, containers, threads and memory are not science: they live in the annotation configuration
 # (config/annotation.example.yaml) and the resources file.
 
-method_id: helixer-0.3.3-lp0080_edta-2.3.0-tir2.2.2_rm-4.2.3_v1
+# v2 (2026-12-04): TE short sequence ids s01.. instead of s00001.. (te.seqid_scheme). v1 lost every intact LTR
+# starting at or after 10 Mb (BLAST+ 50-character local-id limit inside LTR_retriever); v1 was never used for a TE run.
+method_id: helixer-0.3.3-lp0080_edta-2.3.0-tir2.2.2_rm-4.2.3_v2
 
 helixer:
   version: "0.3.3"                  # checked against `Helixer.py --version`
@@ -39,6 +41,9 @@ te:
   cds_filter: helixer_nuclear
   repeatmasker_options: "-e ncbi -q -div 40 -cutoff 225 -gff"   # fixed in 06_te_annotation/te_repeatmasker.sbatch
   scope: chromosomes                # nuclear chromosomes only, as in the existing annotations
+  # Names given to the records for the EDTA run (te_prep_inputs.py): "s" + record number zero-padded to
+  # max(2, digits of the record count). Must keep LTR_retriever's candidate names <= 50 characters (BLAST+ limit).
+  seqid_scheme: s_pad2
 
 validation:
   # Intact LTR elements must reach at least this fraction of every record >= te_long_record_bp, so an intact-element

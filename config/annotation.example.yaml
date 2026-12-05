@@ -63,3 +63,4 @@ targets:
     reuse:
       gff3: /path/to/SAMPLE_C.helixer.gff3
       annotated_fasta: /path/to/SAMPLE_C.scaffolds.fa.gz   # the FASTA that GFF3 is on (must be identical)
+      # te: true    # optional: also run EDTA on these registered gene models (GFF3 must carry PSAURON scores)

@@ -103,8 +103,18 @@ All three are off by default.
   target's `named_digest` and the GFF3 validates against it.
   - Renamed records are not reused (they need an ID-mapped lift).
   - Changed sequences are not reused (they need a coordinate lift or a new run).
-- **Sequence IDs for EDTA.** `06_te_annotation/te_prep_inputs.py` renames records to `s00001`… before EDTA (EDTA
-  2.3.0 rewrites longer names); `te_restore_ids.py` restores them. The check fails if any short ID remains.
+  - `te: true` in the `reuse:` block adds TE annotation on the registered gene models: the reused GFF3 (it must
+    carry PSAURON scores) stands in for the Helixer and PSAURON outputs, so `annotate_edta` runs CDS extraction,
+    the gene checks, the nuclear split and EDTA without a GPU or a Helixer run.
+- **Resources and benchmarks.** Threads and memory hints of the annotation rules are in `config/resources/*.yaml`
+  (the requests of the step scripts' `#SBATCH` lines). Heavy steps write Snakemake benchmarks (wall time, peak
+  memory, CPU time) to `benchmarks/` in the annotation directory. The EDTA step scripts put their scratch under
+  `$TMPDIR`: give Snakemake an absolute `--default-resources "tmpdir='/abs/scratch'"` (the steps `cd` into the
+  annotation directory, so a relative tmpdir would not resolve).
+- **Sequence IDs for EDTA.** `06_te_annotation/te_prep_inputs.py` renames records to `s01`… before EDTA (EDTA 2.3.0
+  rewrites longer names, and LTR_retriever's BLAST step silently loses LTR candidates whose name exceeds the BLAST+
+  50-character local-id limit; see `06_te_annotation/README.md`); `te_restore_ids.py` restores them. The check fails
+  if any short ID remains, and the intact-LTR span check fails if intact LTRs stop part-way along a chromosome.
 - **Checks** (`checks/`; a failed check keeps its `*.report.json`):
   - `genes.validated.json`:
     - seqids exist in the genome and coordinates are in bounds;
