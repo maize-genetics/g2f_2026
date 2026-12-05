@@ -321,7 +321,19 @@ def cmd_raw_release(a):
             verified = json.load(fh)
         retained, rsrc = _hifi_retention(sample, logs_dir, cfg)
         files = prepared.release_report(verified, remote, hifi_temporary=not retained)
-        provenance.write_json(os.path.join(res_dir, sample, "inputs", "raw_release.json"),
+        rpath = os.path.join(res_dir, sample, "inputs", "raw_release.json")
+        # A release is final once the local copy is gone: a later report (e.g. from a config without the
+        # remote-copy table) must not revoke it, or the workflow would treat the deleted file as missing.
+        prev = {}
+        if os.path.exists(rpath):
+            with open(rpath) as fh:
+                prev = {f["local_path"]: f for f in json.load(fh).get("files", []) if f.get("eligible")}
+        for f in files:
+            if not f["eligible"] and not f["local_present"] and f["local_path"] in prev:
+                f.update(eligible=True, reasons=[],
+                         kept_from_earlier_release="local copy deleted after an earlier eligible report; "
+                         "not re-evaluated (" + "; ".join(f["reasons"]) + ")")
+        provenance.write_json(rpath,
                               {"sample": sample, "verified": vpath,
                                "hifi_fastq_retained": retained, "hifi_retention_source": rsrc,
                                "remote_copy_table": cfg.get("remote_copy_table"),

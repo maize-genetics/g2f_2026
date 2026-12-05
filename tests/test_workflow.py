@@ -464,6 +464,13 @@ class WorkflowTest(WorkflowCase):
         self.assertEqual(r.returncode, 0, r.all[-3000:])
         self.assertFalse(jobs(r.all) & HEAVY, r.all[-3000:])
         self.assertTrue(release()[os.path.basename(bam)]["eligible"])
+        self.config.update(remote_copy_table=None)                          # a later run without the table
+        self.write_yaml("config.yaml", self.config)                         # must not revoke the release
+        rel = release()[os.path.basename(bam)]
+        self.assertTrue(rel["eligible"], rel)
+        self.assertIn("kept_from_earlier_release", rel)
+        r = self.smk("--dry-run")
+        self.assertEqual(r.returncode, 0, r.all[-3000:])
         os.remove(f"{self.tmp}/data/S1/ont/fc1.fastq.gz")                   # not eligible
         r = self.smk("--dry-run")
         self.assertNotEqual(r.returncode, 0)

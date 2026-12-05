@@ -291,7 +291,8 @@ for s in $SAMPLES; do      # genotypes the queue never reached: pending, not fai
         || printf '%s\tnot_started\t-\t-\t-\t-\n' "$s" >> "$LOGDIR/status.tsv"
 done
 
-python3 scripts/g2f_tool.py raw-release --config "$PIPELINE_CONFIG" >> "$LOGDIR/launcher.log" 2>&1 || true
+# only this run's genotypes: other genotypes' release records may come from another configuration
+python3 scripts/g2f_tool.py raw-release --config "$PIPELINE_CONFIG" --only $SAMPLES >> "$LOGDIR/launcher.log" 2>&1 || true
 FAILED=$(awk -F'\t' 'NR>1 && $2!=0{print $1 "(" $2 ")"}' "$LOGDIR/status.tsv" | tr '\n' ' ')
 if [[ -n "$FAILED" ]]; then
     say "NOT COMPLETED: $FAILED (see status.tsv and their logs; the others are complete). Fix, then"
