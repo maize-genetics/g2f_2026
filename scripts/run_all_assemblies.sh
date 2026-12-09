@@ -56,7 +56,7 @@ PIPE=$(pwd)
 # Environment modules (e.g. Cornell BioHPC); a no-op where the module does not exist.
 if command -v module >/dev/null 2>&1; then module load python/3.12.7 >/dev/null 2>&1 || true; fi
 JOBS=1; THREADS=32; MEM_GB=128; RESERVE_GB=100; RETAIN_MODE=keep; MAX_WAIT_H=1
-SAMPLES=""; DRY=0; ON_FAILURE=stop
+SAMPLES=""; DRY=0; ON_FAILURE=stop; EXPLICIT_SAMPLES=0
 RESOURCES=config/resources/default.yaml; PROFILE=profiles/local
 if [[ -n ${PIPELINE_CONFIG:-} ]]; then TOPCFG=$PIPELINE_CONFIG
 elif [[ -f config/local/config.yaml ]]; then TOPCFG=config/local/config.yaml
@@ -87,7 +87,7 @@ while [[ $# -gt 0 ]]; do
         --retain-hifi) RETAIN_MODE=$2; shift 2 ;;
         --max-wait-h) MAX_WAIT_H=$2; shift 2 ;;
         --on-failure) ON_FAILURE=$2; shift 2 ;;
-        --samples) SAMPLES=$2; shift 2 ;;
+        --samples) SAMPLES=$2; EXPLICIT_SAMPLES=1; shift 2 ;;
         --resources) RESOURCES=$2; shift 2 ;;
         --profile) PROFILE=$2; shift 2 ;;
         --dry-run) DRY=1; shift ;;
@@ -221,11 +221,15 @@ if worst / G > free - reserve:
 EOF
 
 COMMON=(--profile "$PROFILE" --rerun-triggers mtime)
+# With --samples, the whole-run dry run and the summary cover only those genotypes: the state of other genotypes in
+# the results directory (e.g. a released or pruned earlier line) must not block or alter this run.
+SCOPE=()
+if (( EXPLICIT_SAMPLES )); then SCOPE=("only_samples=$(echo $SAMPLES | tr ' ' ',')"); fi
 say "whole-project dry run (discovery, configuration, DAG) ..."
 # --rerun-incomplete as in the per-genotype runs: after an interruption the
 # killed jobs are rerun, not reported as an error (resume must work)
 snakemake per_sample "${COMMON[@]}" --cores "$THREADS" -n --rerun-incomplete --config "resources=$RESOURCES" \
-    > "$LOGDIR/dryrun_all.log" 2>&1 \
+    ${SCOPE[@]+"${SCOPE[@]}"} > "$LOGDIR/dryrun_all.log" 2>&1 \
     || die "dry run failed; see $LOGDIR/dryrun_all.log"
 grep -A40 '^Job stats' "$LOGDIR/dryrun_all.log" | tee -a "$LOGDIR/launcher.log" || true
 
@@ -300,7 +304,8 @@ if [[ -n "$FAILED" ]]; then
     exit 1
 fi
 say "all genotypes completed; building the project summary table"
-snakemake all "${COMMON[@]}" --cores 4 --config "resources=$RESOURCES" >> "$LOGDIR/launcher.log" 2>&1 \
+snakemake all "${COMMON[@]}" --cores 4 --config "resources=$RESOURCES" ${SCOPE[@]+"${SCOPE[@]}"} \
+    >> "$LOGDIR/launcher.log" 2>&1 \
     || die "project summary failed"
 say "DONE. Summary: $(ls -t "$RESDIR"/summary/assembly_summary.*.tsv | head -1)"
 say "Raw copies eligible for manual deletion: $RESDIR/raw_release_report.tsv"
